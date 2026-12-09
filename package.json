@@ -1,0 +1,14 @@
+{
+  "name": "kiosk-to-network",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Игра «От ларька до торговой сети» — тестовое задание",
+  "scripts": {
+    "setup": "npm --prefix server install && npm --prefix web install && npm --prefix server run db:push",
+    "dev:server": "npm --prefix server run dev",
+    "dev:web": "npm --prefix web run dev",
+    "build": "npm --prefix web run build && npm --prefix server run build",
+    "start": "npm --prefix server run start",
+    "reset:db": "rm -f server/prisma/dev.db && npm --prefix server run db:push"
+  }
+}

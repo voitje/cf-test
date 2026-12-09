@@ -1,0 +1,85 @@
+// Схема базы данных игры «От ларька до торговой сети»
+// СУБД — SQLite (файл dev.db), для запуска локально не нужен Docker.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Каталог товаров. Цена продажи (salePrice) редактирует игрок — на неё реагирует спрос.
+model Product {
+  id            Int    @id @default(autoincrement())
+  name          String
+  purchasePrice Float // цена закупки у поставщика
+  salePrice     Float // текущая цена продажи (можно менять через API/интерфейс)
+  baseDemand    Float // базовый спрос, шт./день (до адаптации)
+  minStage      String @default("KIOSK") // с какого этапа доступен: KIOSK | SHOP
+}
+
+// Торговая точка: ларёк, магазин или точка сети. У каждой своя касса и остатки.
+model Store {
+  id    Int     @id @default(autoincrement())
+  name  String
+  kind  String // KIOSK | SHOP
+  cash  Float // деньги магазина (НЕ деньги игрока)
+  stocks Stock[]
+}
+
+// Остаток товара на точке.
+model Stock {
+  store   Store  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  storeId Int
+  productId Int
+  qty       Int
+
+  @@id([storeId, productId])
+}
+
+// Журнал всех операций. Каждая операция фиксирует: тип, магазин, состав, сумму,
+// и кассу магазина ПОСЛЕ операции (cashAfter) — по журналу можно сверить итоги.
+model Operation {
+  id        Int      @id @default(autoincrement())
+  day       Int // игровой день, в который проведена операция
+  storeId   Int
+  type      String // SALE | PURCHASE | WITHDRAW | EXPENSE | CAPITAL
+  source    String   @default("manual") // manual | auto (автоматизация)
+  items     String   @default("[]") // JSON: [{productId, name, qty, price}]
+  total     Float // сумма операции: приход положительный (SALE, CAPITAL), расход отрицательный (PURCHASE, WITHDRAW, EXPENSE)
+  cashAfter Float // касса магазина после проведения операции
+  note      String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([storeId, day])
+  @@index([type])
+}
+
+// Глобальное состояние игры — одна строка (id = 1).
+model GameState {
+  id           Int    @id @default(1)
+  day          Int    @default(1)
+  stage        String @default("KIOSK") // KIOSK | SHOP | NETWORK
+  playerWallet Float  @default(0) // деньги, которые игрок забрал себе
+}
+
+// Параметры адаптации спроса: EMA (экспоненциальное скользящее среднее)
+// наблюдаемого спроса по каждому товару. Влияют на будущие дни, на прошедшие
+// операции не влияют. Можно сбросить кнопкой в интерфейсе.
+model AdaptationParam {
+  productId Int   @id
+  avgDemand Float @default(0) // адаптированный средний спрос, шт./день
+  samples   Int   @default(0) // сколько дней наблюдений учтено (0 = сброшено)
+}
+
+// Правило автоматизации: заказать товар, когда остаток на точке <= threshold.
+model AutomationRule {
+  id        Int     @id @default(autoincrement())
+  storeId   Int
+  productId Int
+  threshold Int // порог остатка
+  orderQty  Int // сколько заказывать у поставщика
+  enabled   Boolean @default(true)
+}
